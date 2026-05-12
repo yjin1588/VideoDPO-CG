@@ -20,6 +20,8 @@ def batch_ddim_sampling(
     ddim_eta=1.0,
     cfg_scale=1.0,
     temporal_cfg_scale=None,
+    physical_guidance_classifier=None,
+    physical_guidance_scale=0.0,
     **kwargs,
 ):
     ddim_sampler = DDIMSampler(model)
@@ -68,6 +70,8 @@ def batch_ddim_sampling(
                 eta=ddim_eta,
                 temporal_length=noise_shape[2],
                 conditional_guidance_scale_temporal=temporal_cfg_scale,
+                physical_guidance_classifier=physical_guidance_classifier,
+                physical_guidance_scale=physical_guidance_scale,
                 x_T=x_T,
                 **kwargs,
             )

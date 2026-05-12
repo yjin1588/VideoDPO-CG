@@ -85,6 +85,29 @@ def get_parser():
         default=None,
         help="temporal consistency guidance",
     )
+    parser.add_argument(
+        "--physical_classifier_config",
+        type=str,
+        default=None,
+        help="yaml config for the physical plausibility classifier",
+    )
+    parser.add_argument(
+        "--physical_classifier_ckpt",
+        type=str,
+        default=None,
+        help="checkpoint for the physical plausibility classifier",
+    )
+    parser.add_argument(
+        "--physical_guidance_scale",
+        type=float,
+        default=0.0,
+        help="maximum classifier guidance scale for physical plausibility",
+    )
+    parser.add_argument(
+        "--use_physical_guidance",
+        action="store_true",
+        help="enable physical classifier guidance during sampling",
+    )
     ## for conditional i2v only
     parser.add_argument(
         "--cond_input", type=str, default=None, help="data dir of conditional input"
@@ -119,6 +142,29 @@ def run_inference(args, gpu_num, gpu_no, **kwargs):
     # model.load_lora_from_ckpt(lora_ckpt)
     # print("-----------------unit test for lora --------------------------")
     model.eval()
+
+    physical_guidance_classifier = None
+    if args.use_physical_guidance:
+        assert (
+            args.physical_classifier_config is not None
+        ), "physical_classifier_config is required when use_physical_guidance is enabled"
+        assert (
+            args.physical_classifier_ckpt is not None
+        ), "physical_classifier_ckpt is required when use_physical_guidance is enabled"
+        assert (
+            args.physical_guidance_scale > 0.0
+        ), "physical_guidance_scale must be > 0 when use_physical_guidance is enabled"
+        physical_classifier_config = OmegaConf.load(args.physical_classifier_config)
+        physical_guidance_classifier = instantiate_from_config(
+            physical_classifier_config
+        )
+        physical_guidance_classifier = physical_guidance_classifier.cuda(gpu_no)
+        physical_guidance_classifier = load_model_checkpoint(
+            physical_guidance_classifier, args.physical_classifier_ckpt
+        )
+        physical_guidance_classifier.eval()
+        for param in physical_guidance_classifier.parameters():
+            param.requires_grad = False
     ## sample shape
     assert (args.height % 16 == 0) and (
         args.width % 16 == 0
@@ -205,6 +251,9 @@ def run_inference(args, gpu_num, gpu_no, **kwargs):
             args.ddim_steps,
             args.ddim_eta,
             args.unconditional_guidance_scale,
+            args.unconditional_guidance_scale_temporal,
+            physical_guidance_classifier=physical_guidance_classifier,
+            physical_guidance_scale=args.physical_guidance_scale,
             **kwargs,
         )
         ## b,samples,c,t,h,w

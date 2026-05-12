@@ -287,6 +287,7 @@ class DDIMSampler(object):
                 corrector_kwargs=corrector_kwargs,
                 unconditional_guidance_scale=unconditional_guidance_scale,
                 unconditional_conditioning=unconditional_conditioning,
+                total_steps=total_steps,
                 x0=x0,
                 **kwargs,
             )
@@ -322,6 +323,9 @@ class DDIMSampler(object):
         unconditional_conditioning=None,
         uc_type=None,
         conditional_guidance_scale_temporal=None,
+        physical_guidance_classifier=None,
+        physical_guidance_scale=0.0,
+        total_steps=None,
         **kwargs,
     ):
         b, *_, device = *x.shape, x.device
@@ -399,6 +403,32 @@ class DDIMSampler(object):
         sqrt_one_minus_at = torch.full(
             size, sqrt_one_minus_alphas[index], device=device
         )
+
+        if (
+            physical_guidance_classifier is not None
+            and physical_guidance_scale is not None
+            and physical_guidance_scale > 0.0
+        ):
+            if total_steps is None or total_steps <= 1:
+                progress = 1.0
+            else:
+                progress = 1.0 - float(index) / float(total_steps - 1)
+            scaled_guidance = physical_guidance_scale * max(progress, 0.0)
+            if scaled_guidance > 0.0:
+                with torch.enable_grad():
+                    x_guidance = x.detach().requires_grad_(True)
+                    pred_x0_guidance = (
+                        x_guidance - sqrt_one_minus_at * e_t.detach()
+                    ) / a_t.sqrt()
+                    score = physical_guidance_classifier(
+                        noisy_latent=x_guidance, timesteps=t, latent=pred_x0_guidance
+                    )
+                    log_score = torch.log(score.clamp(min=1e-6))
+                    guidance_grad = torch.autograd.grad(
+                        log_score.sum(), x_guidance
+                    )[0]
+                guidance_grad = torch.nan_to_num(guidance_grad)
+                e_t = e_t - scaled_guidance * sqrt_one_minus_at * guidance_grad
 
         # current prediction for x_0
         pred_x0 = (x - sqrt_one_minus_at * e_t) / a_t.sqrt()
